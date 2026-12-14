@@ -7,7 +7,6 @@ from pathlib import Path
 import time
 from typing import Optional, Tuple
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -24,6 +23,7 @@ from src.ui_theme import (
     inject_theme,
     render_animated_classification_card,
     render_batch_kpis_and_analytics,
+    render_interactive_ecg_chart,
     render_meta_pills,
     render_navbar,
     render_stat_grid,
@@ -48,70 +48,14 @@ def load_sample_csv(path_str: str) -> pd.DataFrame:
     return pd.read_csv(path_str)
 
 
-def plot_ecg_waveform(signal: np.ndarray, title: str) -> plt.Figure:
-    fig, ax = plt.subplots(figsize=(8.6, 3.65), facecolor="#071436")
-    ax.set_facecolor("#071436")
-
-    x = np.arange(SIGNAL_LEN)
-    ax.plot(x, signal, color="#6be4ff", linewidth=1.9, alpha=0.98, label="ECG Signal")
-    ax.fill_between(x, signal, np.min(signal), color="#2563eb", alpha=0.14)
-    ax.axhline(0.0, color="#4767a8", linestyle="--", linewidth=0.85, alpha=0.7)
-
-    max_idx = int(np.argmax(signal))
-    min_idx = int(np.argmin(signal))
-    ax.scatter(
-        [max_idx],
-        [signal[max_idx]],
-        color="#ffd65a",
-        edgecolors="#2b1d00",
-        linewidths=0.9,
-        zorder=4,
-        s=58,
-        label=f"Max ({signal[max_idx]:.2f})",
-    )
-    ax.scatter(
-        [min_idx],
-        [signal[min_idx]],
-        color="#ff5c7c",
-        edgecolors="#2b0912",
-        linewidths=0.9,
-        zorder=4,
-        s=58,
-        label=f"Min ({signal[min_idx]:.2f})",
-    )
-
-    ax.set_title(
-        f"AMPLITUDE · 216-POINT SIGNAL  ({title})",
-        fontsize=9.5,
-        fontweight="bold",
-        color="#aec6e7",
-        loc="left",
-        pad=10,
-    )
-    ax.set_xlabel("Sample Index (0 - 215)", color="#aec6e7", fontsize=8.5)
-    ax.set_ylabel("Amplitude", color="#aec6e7", fontsize=8.5)
-    ax.tick_params(colors="#aec6e7", labelsize=8)
-    for spine in ax.spines.values():
-        spine.set_color("#203d77")
-    ax.grid(True, color="#1a3673", linestyle="-", linewidth=0.65, alpha=0.6)
-
-    legend = ax.legend(loc="upper right", fontsize=8, frameon=True)
-    legend.get_frame().set_facecolor("#051330")
-    legend.get_frame().set_edgecolor("#2d58b8")
-    for text in legend.get_texts():
-        text.set_color("#e6f2ff")
-
-    fig.tight_layout()
-    return fig
-
-
 def render_single_inspector(
     signals: np.ndarray,
     metadata: pd.DataFrame,
     model: BaseHeartbeatModel,
+    festive: bool,
 ) -> None:
     n_rows = signals.shape[0]
-    left_col, right_col = st.columns([1.35, 1.0], gap="large")
+    left_col, right_col = st.columns([1.6, 1.0], gap="large")
 
     with left_col:
         if n_rows == 1:
@@ -131,7 +75,7 @@ def render_single_inspector(
                 else:
                     labels.append(f"BEAT {idx:03d}")
 
-            sel_col, next_col, rand_col = st.columns([1.75, 0.95, 1.25], gap="small")
+            sel_col, next_col, rand_col = st.columns([1.85, 0.9, 1.15], gap="small")
             with next_col:
                 st.markdown('<div style="height:1.68rem;"></div>', unsafe_allow_html=True)
                 if st.button("→ Next Beat", width="stretch"):
@@ -163,9 +107,17 @@ def render_single_inspector(
                 gt_class = str(raw_gt)
             render_meta_pills(meta_row.to_dict())
 
-        fig = plot_ecg_waveform(beat, title=f"BEAT {selected_idx:03d}")
-        st.pyplot(fig, clear_figure=True)
-        plt.close(fig)
+        t0 = time.perf_counter()
+        pred = model.predict_batch(beat.reshape(1, SIGNAL_LEN))[0]
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        anim_key = f"{selected_idx}-{pred.predicted_class}-{int(pred.confidence * 10000)}"
+
+        render_interactive_ecg_chart(
+            beat,
+            title=f"BEAT {selected_idx:03d}",
+            anim_key=anim_key,
+            festive=festive,
+        )
 
         render_stat_grid(
             float(np.min(beat)),
@@ -175,10 +127,6 @@ def render_single_inspector(
         )
 
     with right_col:
-        t0 = time.perf_counter()
-        pred = model.predict_batch(beat.reshape(1, SIGNAL_LEN))[0]
-        latency_ms = (time.perf_counter() - t0) * 1000.0
-        anim_key = f"{selected_idx}-{pred.predicted_class}-{int(pred.confidence * 10000)}"
         render_animated_classification_card(
             pred,
             ground_truth=gt_class,
@@ -268,8 +216,8 @@ def render_batch_tab(
         st.info("Klik **▶ Run Batch Prediction** di kanan atas untuk menjalankan prediksi batch.")
 
 
-def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
-    col_mode, col_extra = st.columns([1.25, 1.25], gap="medium")
+def load_active_dataset() -> Tuple[Optional[Tuple[np.ndarray, pd.DataFrame]], bool]:
+    col_mode, col_extra, col_festive = st.columns([1.65, 1.05, 0.38], gap="small")
     with col_mode:
         input_mode = st.radio(
             "Sumber Data Input:",
@@ -280,11 +228,14 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
             ],
             horizontal=True,
         )
+    with col_festive:
+        st.markdown('<div style="height:1.65rem;"></div>', unsafe_allow_html=True)
+        festive = st.toggle("❄ Holiday", value=True)
 
     if input_mode == "Sample Dataset":
         if not SAMPLE_DATA_PATH.exists():
             st.error(f"File sample tidak ditemukan di `{SAMPLE_DATA_PATH}`.")
-            return None
+            return None, festive
         df = load_sample_csv(str(SAMPLE_DATA_PATH))
         with col_extra:
             if "Class" in df.columns:
@@ -296,7 +247,7 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
                 )
                 if selected_classes:
                     df = df[df["Class"].isin(selected_classes)].reset_index(drop=True)
-        return validate_heartbeat_df(df)
+        return validate_heartbeat_df(df), festive
 
     if input_mode == "Upload CSV":
         with col_extra:
@@ -306,9 +257,9 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
             )
         if uploaded is None:
             st.info("Upload file CSV dengan kolom `Signal_000`–`Signal_215` untuk mulai inspeksi.")
-            return None
+            return None, festive
         df = load_csv_bytes(uploaded.getvalue())
-        return validate_heartbeat_df(df)
+        return validate_heartbeat_df(df), festive
 
     default_example = ""
     if SAMPLE_DATA_PATH.exists():
@@ -321,7 +272,7 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
         height=110,
     )
     signals = parse_manual_signal(raw_text)
-    return signals, pd.DataFrame()
+    return (signals, pd.DataFrame()), festive
 
 
 def main() -> None:
@@ -331,22 +282,23 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="collapsed",
     )
-    inject_theme()
 
     model = get_model()
     nav_slot = st.empty()
 
     try:
-        loaded = load_active_dataset()
+        loaded, festive = load_active_dataset()
     except ValidationError as err:
+        inject_theme(festive=True)
         with nav_slot:
-            render_navbar(model.name, model.is_mock, 0)
+            render_navbar(model.name, model.is_mock, 0, festive=True)
         st.error(f"Validasi input gagal: {err}")
         return
 
+    inject_theme(festive=festive)
     n_rows = loaded[0].shape[0] if loaded is not None else 0
     with nav_slot:
-        render_navbar(model.name, model.is_mock, n_rows)
+        render_navbar(model.name, model.is_mock, n_rows, festive=festive)
 
     if loaded is None:
         return
@@ -357,7 +309,7 @@ def main() -> None:
         ["Single Beat Inspector", "Batch Inference", "System & Limitations"]
     )
     with tab1:
-        render_single_inspector(signals, metadata, model)
+        render_single_inspector(signals, metadata, model, festive=festive)
     with tab2:
         render_batch_tab(signals, metadata, model)
     with tab3:

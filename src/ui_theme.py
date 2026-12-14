@@ -1,11 +1,12 @@
-"""Figma-matched ECGPulse UI theme, tactile buttons, and animated components."""
+"""Figma-matched ECGPulse UI theme, interactive ECG oscilloscope, and festive transitions."""
 
 from __future__ import annotations
 
 import html
 import json
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -59,8 +60,31 @@ CUSTOM_CSS = """
 }
 
 @keyframes tabFadeIn {
-    0% { opacity: 0; transform: translateY(8px); }
-    100% { opacity: 1; transform: translateY(0); }
+    0% { opacity: 0; transform: translateY(10px) scale(0.992); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes snowFall {
+    0% {
+        transform: translate3d(0, -10vh, 0) rotate(0deg);
+        opacity: 0;
+    }
+    10% { opacity: 0.85; }
+    90% { opacity: 0.75; }
+    100% {
+        transform: translate3d(var(--drift, 28px), 108vh, 0) rotate(360deg);
+        opacity: 0;
+    }
+}
+
+@keyframes festiveSparkle {
+    0%, 100% { opacity: 0.55; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.12); }
+}
+
+@keyframes holidayRibbon {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
 }
 
 html, body, [class*="css"] {
@@ -70,6 +94,7 @@ html, body, [class*="css"] {
 
 .stApp {
     background: linear-gradient(150deg, #d9f2fc 0%, #bfe6f6 75%);
+    overflow-x: hidden;
 }
 
 header[data-testid="stHeader"] {
@@ -78,19 +103,53 @@ header[data-testid="stHeader"] {
 }
 
 .block-container {
-    padding-top: 1.2rem;
+    padding-top: 3.65rem;
     padding-bottom: 2.5rem;
-    max-width: 1360px;
+    max-width: 1420px;
+}
+
+/* Snowfall Overlay */
+.snow-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+    overflow: hidden;
+}
+
+.snowflake {
+    position: absolute;
+    top: -5vh;
+    color: rgba(255, 255, 255, 0.88);
+    text-shadow: 0 0 8px rgba(40, 124, 173, 0.38);
+    user-select: none;
+    animation-name: snowFall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
 }
 
 /* Header & Brand */
 .ecg-header-wrap {
+    position: relative;
+    overflow: hidden;
     background: var(--header-bg);
     border: 1px solid var(--border-ice);
     border-radius: 16px;
     padding: 0.9rem 1.4rem;
     margin-bottom: 0.75rem;
     box-shadow: 0 6px 20px rgba(21, 54, 79, 0.06);
+    animation: tabFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ecg-holiday-strip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #b51f36, #ffd65a, #0b8051, #347fe2, #b51f36);
+    background-size: 200% 100%;
+    animation: holidayRibbon 6s linear infinite;
 }
 
 .ecg-header-top {
@@ -122,6 +181,11 @@ header[data-testid="stHeader"] {
     font-weight: 800;
     font-size: 0.72rem;
     letter-spacing: 0.02em;
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ecg-brand:hover .ecg-tile {
+    transform: translateY(-2px) rotate(-3deg);
 }
 
 .ecg-wordmark {
@@ -155,12 +219,28 @@ header[data-testid="stHeader"] {
     border: 1px solid #254574;
     color: #56738d;
     white-space: nowrap;
+    transition: transform 0.16s ease;
+}
+
+.ecg-pill:hover {
+    transform: translateY(-1px);
 }
 
 .ecg-pill-ready {
     background: #e8f5fc;
     border-color: #254c68;
     color: #183b54;
+}
+
+.ecg-pill-holiday {
+    background: linear-gradient(135deg, #fff1f3 0%, #e1f6eb 100%);
+    border-color: #b51f36;
+    color: #8f182a;
+}
+
+.holiday-star {
+    display: inline-block;
+    animation: festiveSparkle 2.2s infinite ease-in-out;
 }
 
 .ecg-dot-green {
@@ -250,7 +330,7 @@ div[data-testid="stTabs"] button[role="tab"]::after {
     left: 0;
     width: 45%;
     height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(79, 167, 208, 0.25), transparent);
+    background: linear-gradient(90deg, transparent, rgba(79, 167, 208, 0.28), transparent);
     transform: translateX(-140%) skewX(-20deg);
     pointer-events: none;
 }
@@ -279,21 +359,12 @@ div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
 }
 
 div[data-testid="stTabs"] div[role="tabpanel"] {
-    animation: tabFadeIn 0.25s ease;
+    animation: tabFadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 div[data-testid="stTabs"] div[data-baseweb="tab-highlight"],
 div[data-testid="stTabs"] div[data-baseweb="tab-border"] {
     display: none;
-}
-
-/* Input Source Bar */
-.ecg-input-bar {
-    background: var(--input-bar-bg);
-    border: 1px solid var(--border-ice);
-    border-radius: 14px;
-    padding: 0.6rem 1rem;
-    margin-bottom: 0.75rem;
 }
 
 div[data-testid="stRadio"] label[data-baseweb="radio"] {
@@ -310,21 +381,12 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     background: #e5f5fc;
 }
 
-/* White Card Shell */
-.ecg-white-card {
-    background: #ffffff;
-    border: 1px solid var(--border-card);
-    border-radius: 16px;
-    padding: 1.15rem 1.25rem;
-    box-shadow: 0 8px 24px rgba(21, 54, 79, 0.06);
-}
-
-/* Stat Grid (Figma Min/Max/Mean/StdDev) */
+/* Stat Grid */
 .stat-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.65rem;
-    margin-top: 0.75rem;
+    margin-top: 0.55rem;
 }
 
 .stat-box {
@@ -332,11 +394,12 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     border: 1px solid #2a4578;
     border-radius: 12px;
     padding: 0.65rem 0.85rem;
-    transition: transform 0.15s ease;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
 }
 
 .stat-box:hover {
     transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(21, 54, 79, 0.08);
 }
 
 .stat-label {
@@ -365,7 +428,7 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
 }
 
 .signal-footer-bar {
-    margin-top: 0.65rem;
+    margin-top: 0.6rem;
     background: #ffffff;
     border: 1px solid #274376;
     border-radius: 10px;
@@ -385,7 +448,7 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     font-family: 'Plus Jakarta Sans', sans-serif;
 }
 
-/* Tactile 3D Buttons (Figma Next Beat & Crimson Random/Run/Download) */
+/* Tactile 3D Buttons */
 .stButton > button,
 .stDownloadButton > button {
     position: relative !important;
@@ -472,6 +535,11 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     font-size: 0.74rem;
     font-weight: 700;
     color: #56738d;
+    transition: transform 0.15s ease;
+}
+
+.meta-pill:hover {
+    transform: translateY(-1px);
 }
 
 .meta-pill-accent {
@@ -485,6 +553,7 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     border-radius: 16px;
     padding: 1.25rem;
     height: 100%;
+    animation: tabFadeIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sys-eyebrow {
@@ -521,11 +590,12 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     align-items: center;
     gap: 0.85rem;
     margin-bottom: 0.7rem;
-    transition: transform 0.15s ease;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .arch-step:hover {
-    transform: translateX(3px);
+    transform: translateX(4px);
+    box-shadow: 0 6px 14px rgba(21, 54, 79, 0.06);
 }
 
 .arch-num {
@@ -582,11 +652,11 @@ div[data-testid="stRadio"] label[data-baseweb="radio"]:hover {
     align-items: center;
     gap: 0.75rem;
     margin-bottom: 0.55rem;
-    transition: transform 0.15s ease;
+    transition: transform 0.16s ease;
 }
 
 .lim-row:hover {
-    transform: translateX(3px);
+    transform: translateX(4px);
 }
 
 .lim-idx {
@@ -643,17 +713,46 @@ def _clean_html(raw: str) -> str:
     return "\n".join(line.lstrip() for line in raw.splitlines() if line.strip())
 
 
-def inject_theme() -> None:
+def inject_theme(festive: bool = True) -> None:
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    if festive:
+        flakes = []
+        configs = [
+            ("4%", "9s", "0s", "14px", "24px"),
+            ("11%", "12s", "-3s", "11px", "-20px"),
+            ("19%", "10s", "-6s", "16px", "30px"),
+            ("27%", "14s", "-2s", "10px", "-18px"),
+            ("36%", "11s", "-8s", "15px", "26px"),
+            ("45%", "13s", "-4s", "12px", "-25px"),
+            ("54%", "9.5s", "-1s", "16px", "22px"),
+            ("63%", "12.5s", "-7s", "11px", "-22px"),
+            ("72%", "10.5s", "-5s", "14px", "28px"),
+            ("81%", "13.5s", "-9s", "12px", "-24px"),
+            ("89%", "11.5s", "-2.5s", "15px", "20px"),
+            ("95%", "10s", "-6.5s", "11px", "-16px"),
+        ]
+        for left, dur, delay, size, drift in configs:
+            flakes.append(
+                f'<span class="snowflake" style="left:{left};font-size:{size};'
+                f'animation-duration:{dur};animation-delay:{delay};--drift:{drift};">❄</span>'
+            )
+        st.markdown(f'<div class="snow-overlay">{"".join(flakes)}</div>', unsafe_allow_html=True)
 
 
-def render_navbar(model_name: str, is_mock: bool, n_rows: int) -> None:
+def render_navbar(model_name: str, is_mock: bool, n_rows: int, festive: bool = True) -> None:
     safe_model = html.escape(model_name)
     dot_cls = "ecg-dot-amber" if is_mock else "ecg-dot-green"
+    strip_html = '<div class="ecg-holiday-strip"></div>' if festive else ""
+    holiday_pill = (
+        '<span class="ecg-pill ecg-pill-holiday"><span class="holiday-star">❄</span>Holiday Edition</span>'
+        if festive
+        else ""
+    )
     st.markdown(
         _clean_html(
             f"""
             <div class="ecg-header-wrap">
+                {strip_html}
                 <div class="ecg-header-top">
                     <div class="ecg-brand">
                         <div class="ecg-tile">ECG</div>
@@ -661,6 +760,7 @@ def render_navbar(model_name: str, is_mock: bool, n_rows: int) -> None:
                     </div>
                     <div class="ecg-sub-eyebrow">ECG SIGNAL LAB / LIVE CLASSIFIER</div>
                     <div class="ecg-pill-row">
+                        {holiday_pill}
                         <span class="ecg-pill ecg-pill-ready"><span class="{dot_cls}"></span>{safe_model}</span>
                         <span class="ecg-pill">216 Sample Beat</span>
                         <span class="ecg-pill">5 AAMI Classes · {n_rows:,} Rows</span>
@@ -686,6 +786,421 @@ def render_meta_pills(meta_dict: Dict[str, object]) -> None:
     )
 
 
+def render_interactive_ecg_chart(
+    signal: np.ndarray,
+    title: str,
+    anim_key: str,
+    festive: bool = True,
+) -> None:
+    """Render an interactive HiDPI ECG oscilloscope with mouse-hover measurement."""
+    vals = [round(float(v), 4) for v in signal]
+    max_idx = int(np.argmax(signal))
+    min_idx = int(np.argmin(signal))
+    max_val = float(signal[max_idx])
+    min_val = float(signal[min_idx])
+    mean_val = float(np.mean(signal))
+
+    vals_json = json.dumps(vals)
+    safe_title = html.escape(title)
+    holiday_accent = (
+        '<span class="holiday-pill">❄ Winter Oscilloscope</span>' if festive else ""
+    )
+
+    html_doc = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{
+    font-family: 'Manrope', 'Plus Jakarta Sans', sans-serif;
+    background: transparent;
+    overflow: hidden;
+  }}
+  @keyframes chartReveal {{
+    0% {{ opacity: 0; transform: translateY(6px); }}
+    100% {{ opacity: 1; transform: translateY(0); }}
+  }}
+  .scope-card {{
+    position: relative;
+    width: 100%;
+    background: #071436;
+    border: 1.5px solid #203d77;
+    border-radius: 14px;
+    padding: 12px 14px 10px 14px;
+    box-shadow: 0 12px 26px rgba(7, 20, 54, 0.25);
+    animation: chartReveal 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }}
+  .scope-top {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }}
+  .scope-title {{
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+    color: #aec6e7;
+    text-transform: uppercase;
+  }}
+  .scope-right {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }}
+  .measure-readout {{
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 800;
+    color: #6be4ff;
+    background: rgba(16, 42, 107, 0.72);
+    border: 1px solid #2d58b8;
+    border-radius: 999px;
+    padding: 3px 10px;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }}
+  .measure-readout.active {{
+    color: #ffd65a;
+    border-color: #ffd65a;
+  }}
+  .holiday-pill {{
+    font-size: 10px;
+    font-weight: 700;
+    color: #dbeafe;
+    background: rgba(181, 31, 54, 0.25);
+    border: 1px solid rgba(243, 109, 125, 0.45);
+    border-radius: 999px;
+    padding: 3px 9px;
+  }}
+  .canvas-wrap {{
+    position: relative;
+    width: 100%;
+    height: 315px;
+    cursor: crosshair;
+  }}
+  canvas {{
+    display: block;
+    width: 100%;
+    height: 100%;
+  }}
+  .tooltip {{
+    position: absolute;
+    pointer-events: none;
+    display: none;
+    background: rgba(5, 19, 48, 0.94);
+    border: 1.5px solid #6be4ff;
+    border-radius: 10px;
+    padding: 7px 10px;
+    color: #f3f7ff;
+    font-size: 11px;
+    box-shadow: 0 8px 20px rgba(2, 10, 30, 0.55);
+    min-width: 148px;
+    z-index: 10;
+  }}
+  .tt-head {{
+    font-weight: 800;
+    color: #ffd65a;
+    margin-bottom: 3px;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+  }}
+  .tt-row {{
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    color: #c6dcf6;
+    font-weight: 700;
+    font-size: 10.5px;
+  }}
+  .tt-val {{
+    color: #6be4ff;
+    font-weight: 800;
+  }}
+  .scope-legend {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 6px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #93b2dc;
+  }}
+  .lg-items {{
+    display: flex;
+    gap: 12px;
+  }}
+  .lg-dot {{
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }}
+</style>
+</head>
+<body>
+  <!-- anim:{html.escape(anim_key)} -->
+  <div class="scope-card">
+    <div class="scope-top">
+      <div class="scope-title">AMPLITUDE · 216-POINT SIGNAL ({safe_title})</div>
+      <div class="scope-right">
+        {holiday_accent}
+        <div id="readout" class="measure-readout">Gerakkan mouse di grafik untuk ukur titik</div>
+      </div>
+    </div>
+    <div id="wrap" class="canvas-wrap">
+      <canvas id="ecgCanvas"></canvas>
+      <div id="tooltip" class="tooltip">
+        <div id="ttHead" class="tt-head">Sample #0</div>
+        <div class="tt-row"><span>Amplitude</span><span id="ttAmp" class="tt-val">0.000</span></div>
+        <div class="tt-row"><span>Δ vs Mean</span><span id="ttDelta" class="tt-val">0.000</span></div>
+      </div>
+    </div>
+    <div class="scope-legend">
+      <div class="lg-items">
+        <span><span class="lg-dot" style="background:#6be4ff;"></span>ECG Trace</span>
+        <span><span class="lg-dot" style="background:#ffd65a;"></span>Max ({max_val:+.2f} @ #{max_idx})</span>
+        <span><span class="lg-dot" style="background:#ff5c7c;"></span>Min ({min_val:+.2f} @ #{min_idx})</span>
+      </div>
+      <span>Index: 0 – 215</span>
+    </div>
+  </div>
+  <script>
+    (function() {{
+      const data = {vals_json};
+      const maxIdx = {max_idx};
+      const minIdx = {min_idx};
+      const meanVal = {mean_val:.6f};
+
+      const wrap = document.getElementById('wrap');
+      const canvas = document.getElementById('ecgCanvas');
+      const ctx = canvas.getContext('2d');
+      const tooltip = document.getElementById('tooltip');
+      const readout = document.getElementById('readout');
+      const ttHead = document.getElementById('ttHead');
+      const ttAmp = document.getElementById('ttAmp');
+      const ttDelta = document.getElementById('ttDelta');
+
+      const pad = {{ left: 46, right: 16, top: 14, bottom: 26 }};
+      const dMin = Math.min(...data, 0);
+      const dMax = Math.max(...data, 0);
+      const span = Math.max(dMax - dMin, 1e-3);
+      const yLo = dMin - span * 0.12;
+      const yHi = dMax + span * 0.12;
+
+      let hoverIdx = null;
+      let drawProgress = 0;
+      const animStart = performance.now();
+      const animDuration = 620;
+
+      function getSize() {{
+        const rect = wrap.getBoundingClientRect();
+        return {{ w: Math.max(rect.width, 300), h: Math.max(rect.height, 240) }};
+      }}
+
+      function xOf(i, w) {{
+        const plotW = w - pad.left - pad.right;
+        return pad.left + (i / (data.length - 1)) * plotW;
+      }}
+
+      function yOf(v, h) {{
+        const plotH = h - pad.top - pad.bottom;
+        return pad.top + ((yHi - v) / (yHi - yLo)) * plotH;
+      }}
+
+      function render(now) {{
+        const {{ w, h }} = getSize();
+        const dpr = window.devicePixelRatio || 1;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {{
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }}
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        drawProgress = Math.min((now - animStart) / animDuration, 1);
+        const eased = 1 - Math.pow(1 - drawProgress, 3);
+        const visibleCount = Math.max(2, Math.floor(eased * data.length));
+
+        const plotW = w - pad.left - pad.right;
+        const plotH = h - pad.top - pad.bottom;
+
+        // Gridlines & axis labels
+        ctx.strokeStyle = 'rgba(32, 65, 134, 0.75)';
+        ctx.lineWidth = 1;
+        ctx.font = '700 10px Manrope, sans-serif';
+        ctx.fillStyle = '#8fb0dc';
+
+        const yTicks = 5;
+        for (let t = 0; t <= yTicks; t++) {{
+          const val = yLo + (t / yTicks) * (yHi - yLo);
+          const py = yOf(val, h);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, py);
+          ctx.lineTo(w - pad.right, py);
+          ctx.stroke();
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(val.toFixed(1), pad.left - 8, py);
+        }}
+
+        const xTicks = [0, 50, 100, 150, 200, 215];
+        xTicks.forEach((idx) => {{
+          const px = xOf(idx, w);
+          ctx.beginPath();
+          ctx.moveTo(px, pad.top);
+          ctx.lineTo(px, h - pad.bottom);
+          ctx.stroke();
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText(String(idx), px, h - pad.bottom + 6);
+        }});
+
+        // Zero baseline
+        if (0 >= yLo && 0 <= yHi) {{
+          const y0 = yOf(0, h);
+          ctx.save();
+          ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = 'rgba(120, 154, 214, 0.65)';
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y0);
+          ctx.lineTo(w - pad.right, y0);
+          ctx.stroke();
+          ctx.restore();
+        }}
+
+        // Gradient fill under curve
+        const grad = ctx.createLinearGradient(0, pad.top, 0, h - pad.bottom);
+        grad.addColorStop(0, 'rgba(37, 99, 235, 0.34)');
+        grad.addColorStop(1, 'rgba(37, 99, 235, 0.02)');
+
+        ctx.beginPath();
+        for (let i = 0; i < visibleCount; i++) {{
+          const px = xOf(i, w);
+          const py = yOf(data[i], h);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }}
+        ctx.lineTo(xOf(visibleCount - 1, w), h - pad.bottom);
+        ctx.lineTo(xOf(0, w), h - pad.bottom);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Main cyan ECG trace
+        ctx.save();
+        ctx.shadowColor = 'rgba(107, 228, 255, 0.45)';
+        ctx.shadowBlur = 8;
+        ctx.strokeStyle = '#6be4ff';
+        ctx.lineWidth = 2.2;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < visibleCount; i++) {{
+          const px = xOf(i, w);
+          const py = yOf(data[i], h);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }}
+        ctx.stroke();
+        ctx.restore();
+
+        // Max / Min markers once reached
+        if (visibleCount > maxIdx) {{
+          drawMarker(xOf(maxIdx, w), yOf(data[maxIdx], h), '#ffd65a', '#2b1d00', 5.2);
+        }}
+        if (visibleCount > minIdx) {{
+          drawMarker(xOf(minIdx, w), yOf(data[minIdx], h), '#ff5c7c', '#2b0912', 5.2);
+        }}
+
+        // Mouse hover crosshair & snapped point
+        if (hoverIdx !== null) {{
+          const hx = xOf(hoverIdx, w);
+          const hy = yOf(data[hoverIdx], h);
+
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = 'rgba(255, 214, 90, 0.78)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.moveTo(hx, pad.top);
+          ctx.lineTo(hx, h - pad.bottom);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(107, 228, 255, 0.4)';
+          ctx.beginPath();
+          ctx.moveTo(pad.left, hy);
+          ctx.lineTo(w - pad.right, hy);
+          ctx.stroke();
+          ctx.restore();
+
+          drawMarker(hx, hy, '#ffffff', '#2563eb', 5.8);
+        }}
+
+        if (drawProgress < 1) {{
+          requestAnimationFrame(render);
+        }}
+      }}
+
+      function drawMarker(x, y, fill, stroke, r) {{
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+      }}
+
+      wrap.addEventListener('mousemove', (e) => {{
+        const rect = wrap.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const plotW = rect.width - pad.left - pad.right;
+        const ratio = Math.min(Math.max((mx - pad.left) / plotW, 0), 1);
+        hoverIdx = Math.round(ratio * (data.length - 1));
+
+        const val = data[hoverIdx];
+        const delta = val - meanVal;
+
+        ttHead.textContent = 'Sample #' + hoverIdx;
+        ttAmp.textContent = (val >= 0 ? '+' : '') + val.toFixed(3);
+        ttDelta.textContent = (delta >= 0 ? '+' : '') + delta.toFixed(3);
+
+        readout.textContent = 'Sample #' + hoverIdx + ' · Amp ' + (val >= 0 ? '+' : '') + val.toFixed(3);
+        readout.classList.add('active');
+
+        const px = xOf(hoverIdx, rect.width);
+        const py = yOf(val, rect.height);
+        tooltip.style.display = 'block';
+        const ttW = 154;
+        const leftPos = (px + ttW + 18 > rect.width) ? (px - ttW - 12) : (px + 14);
+        const topPos = Math.min(Math.max(py - 28, 8), rect.height - 76);
+        tooltip.style.left = leftPos + 'px';
+        tooltip.style.top = topPos + 'px';
+
+        requestAnimationFrame(render);
+      }});
+
+      wrap.addEventListener('mouseleave', () => {{
+        hoverIdx = null;
+        tooltip.style.display = 'none';
+        readout.textContent = 'Gerakkan mouse di grafik untuk ukur titik';
+        readout.classList.remove('active');
+        requestAnimationFrame(render);
+      }});
+
+      window.addEventListener('resize', () => requestAnimationFrame(render));
+      requestAnimationFrame(render);
+    }})();
+  </script>
+</body>
+</html>"""
+    components.html(html_doc, height=392, scrolling=False)
+
+
 def render_stat_grid(min_v: float, max_v: float, mean_v: float, std_v: float) -> None:
     st.markdown(
         _clean_html(
@@ -699,7 +1214,7 @@ def render_stat_grid(min_v: float, max_v: float, mean_v: float, std_v: float) ->
             <div class="signal-footer-bar">
                 <span>SIGNAL QUALITY</span>
                 <strong>216 SAMPLES</strong>
-                <span>PREPROCESSED 0.5–40 HZ · SEGMENTED BEAT</span>
+                <span>PREPROCESSED 0.5–40 HZ · INTERACTIVE HOVER ENABLED</span>
             </div>
             """
         ),
@@ -740,33 +1255,20 @@ def render_animated_classification_card(
             "</div>"
         )
 
-    prob_rows = []
-    for code in CLASS_ORDER:
+    rows_html = []
+    for idx, code in enumerate(CLASS_ORDER):
         pal = CLASS_PALETTE[code]
         pct = round(pred.probabilities.get(code, 0.0) * 100.0, 1)
         is_winner = code == pred.predicted_class
         shadow_css = "box-shadow: 0 4px 0 #ffd65a;" if is_winner else ""
-        prob_rows.append(
-            {
-                "code": code,
-                "label": pal["short"],
-                "text_color": pal["text"],
-                "bar_color": pal["bar"],
-                "shadow_css": shadow_css,
-                "pct": pct,
-            }
-        )
-
-    rows_html = []
-    for idx, row in enumerate(prob_rows):
         rows_html.append(
             f'<div class="prob-row">'
-            f'<div class="prob-head" style="color:{row["text_color"]};">'
-            f'<span>{html.escape(row["label"])}</span>'
-            f'<span class="count-num" data-target="{row["pct"]:.1f}" data-decimals="1" data-suffix="%">0.0%</span>'
+            f'<div class="prob-head" style="color:{pal["text"]};">'
+            f'<span>{html.escape(pal["short"])}</span>'
+            f'<span class="count-num" data-target="{pct:.1f}" data-decimals="1" data-suffix="%">0.0%</span>'
             f"</div>"
             f'<div class="prob-track">'
-            f'<div class="prob-fill" data-width="{row["pct"]:.1f}" style="background:{row["bar_color"]};{row["shadow_css"]}transition-delay:{idx * 55}ms;"></div>'
+            f'<div class="prob-fill" data-width="{pct:.1f}" style="background:{pal["bar"]};{shadow_css}transition-delay:{idx * 55}ms;"></div>'
             f"</div>"
             f"</div>"
         )
@@ -1067,16 +1569,13 @@ def render_batch_kpis_and_analytics(
     acc_label = "Match vs CSV" if acc is not None else "No Ground Truth"
     conf_pct = avg_conf * 100.0
 
-    # Distribution counts
     true_counts = (
         out_df["Class"].astype(str).value_counts().to_dict()
         if "Class" in out_df.columns
         else {}
     )
     pred_counts = out_df["Predicted_Class"].astype(str).value_counts().to_dict()
-    max_count = max(
-        [1] + list(true_counts.values()) + list(pred_counts.values())
-    )
+    max_count = max([1] + list(true_counts.values()) + list(pred_counts.values()))
 
     dist_rows = []
     for code in CLASS_ORDER:
@@ -1095,7 +1594,6 @@ def render_batch_kpis_and_analytics(
             f"</div>"
         )
 
-    # Preview rows (top 5)
     table_rows = []
     for idx, row in out_df.head(5).iterrows():
         rec = html.escape(str(row.get("Record", "-")))
