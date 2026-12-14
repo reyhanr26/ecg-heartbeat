@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
+import time
 from typing import Optional, Tuple
 
 import matplotlib.pyplot as plt
@@ -12,8 +13,6 @@ import pandas as pd
 import streamlit as st
 
 from src.ecg_schema import (
-    CLASS_ORDER,
-    DATASET_LIMITATIONS,
     SIGNAL_COLS,
     SIGNAL_LEN,
     ValidationError,
@@ -23,10 +22,12 @@ from src.ecg_schema import (
 from src.model_adapter import BaseHeartbeatModel, load_model
 from src.ui_theme import (
     inject_theme,
-    render_diagnosis_card,
+    render_animated_classification_card,
+    render_batch_kpis_and_analytics,
     render_meta_pills,
     render_navbar,
     render_stat_grid,
+    render_system_cards,
 )
 
 SAMPLE_DATA_PATH = Path(__file__).parent / "data" / "sample_test.csv"
@@ -48,13 +49,13 @@ def load_sample_csv(path_str: str) -> pd.DataFrame:
 
 
 def plot_ecg_waveform(signal: np.ndarray, title: str) -> plt.Figure:
-    fig, ax = plt.subplots(figsize=(8.6, 3.6), facecolor="#0a173b")
+    fig, ax = plt.subplots(figsize=(8.6, 3.65), facecolor="#071436")
     ax.set_facecolor("#071436")
 
     x = np.arange(SIGNAL_LEN)
-    ax.plot(x, signal, color="#6be4ff", linewidth=1.8, alpha=0.95, label="ECG Signal")
-    ax.fill_between(x, signal, 0.0, color="#2563eb", alpha=0.14)
-    ax.axhline(0.0, color="#4767a8", linestyle="--", linewidth=0.9, alpha=0.75)
+    ax.plot(x, signal, color="#6be4ff", linewidth=1.9, alpha=0.98, label="ECG Signal")
+    ax.fill_between(x, signal, np.min(signal), color="#2563eb", alpha=0.14)
+    ax.axhline(0.0, color="#4767a8", linestyle="--", linewidth=0.85, alpha=0.7)
 
     max_idx = int(np.argmax(signal))
     min_idx = int(np.argmin(signal))
@@ -63,9 +64,9 @@ def plot_ecg_waveform(signal: np.ndarray, title: str) -> plt.Figure:
         [signal[max_idx]],
         color="#ffd65a",
         edgecolors="#2b1d00",
-        linewidths=0.8,
+        linewidths=0.9,
         zorder=4,
-        s=50,
+        s=58,
         label=f"Max ({signal[max_idx]:.2f})",
     )
     ax.scatter(
@@ -73,19 +74,26 @@ def plot_ecg_waveform(signal: np.ndarray, title: str) -> plt.Figure:
         [signal[min_idx]],
         color="#ff5c7c",
         edgecolors="#2b0912",
-        linewidths=0.8,
+        linewidths=0.9,
         zorder=4,
-        s=50,
+        s=58,
         label=f"Min ({signal[min_idx]:.2f})",
     )
 
-    ax.set_title(title, fontsize=11, fontweight="bold", color="#f3f7ff", pad=10)
-    ax.set_xlabel("Sample Index (0 - 215)", color="#aec6e7", fontsize=9)
-    ax.set_ylabel("Amplitude", color="#aec6e7", fontsize=9)
-    ax.tick_params(colors="#aec6e7", labelsize=8.5)
+    ax.set_title(
+        f"AMPLITUDE · 216-POINT SIGNAL  ({title})",
+        fontsize=9.5,
+        fontweight="bold",
+        color="#aec6e7",
+        loc="left",
+        pad=10,
+    )
+    ax.set_xlabel("Sample Index (0 - 215)", color="#aec6e7", fontsize=8.5)
+    ax.set_ylabel("Amplitude", color="#aec6e7", fontsize=8.5)
+    ax.tick_params(colors="#aec6e7", labelsize=8)
     for spine in ax.spines.values():
-        spine.set_color("#23438a")
-    ax.grid(True, color="#1a3673", linestyle="-", linewidth=0.6, alpha=0.7)
+        spine.set_color("#203d77")
+    ax.grid(True, color="#1a3673", linestyle="-", linewidth=0.65, alpha=0.6)
 
     legend = ax.legend(loc="upper right", fontsize=8, frameon=True)
     legend.get_frame().set_facecolor("#051330")
@@ -106,30 +114,44 @@ def render_single_inspector(
     left_col, right_col = st.columns([1.35, 1.0], gap="large")
 
     with left_col:
-        st.markdown(
-            '<div class="ecg-eyebrow">Waveform Monitor</div>'
-            '<div class="ecg-card-title">Inspeksi Gelombang Detak Jantung</div>',
-            unsafe_allow_html=True,
-        )
-
         if n_rows == 1:
             selected_idx = 0
         else:
+            current_idx = int(st.session_state.get("selected_beat_idx", 0))
+            if current_idx >= n_rows or current_idx < 0:
+                st.session_state["selected_beat_idx"] = 0
+
             labels = []
             for idx in range(n_rows):
                 if not metadata.empty:
                     rec = metadata.iloc[idx].get("Record", "-")
                     lead = metadata.iloc[idx].get("Lead", "-")
                     cls = metadata.iloc[idx].get("Class", "-")
-                    labels.append(f"Row {idx} · Record {rec} · Lead {lead} · Class {cls}")
+                    labels.append(f"BEAT {idx:03d} · Record {rec} · Lead {lead} · Class {cls}")
                 else:
-                    labels.append(f"Row {idx}")
+                    labels.append(f"BEAT {idx:03d}")
 
-            selected_idx = st.selectbox(
-                "Pilih sampel heartbeat:",
-                options=list(range(n_rows)),
-                format_func=lambda i: labels[i],
-            )
+            sel_col, next_col, rand_col = st.columns([1.75, 0.95, 1.25], gap="small")
+            with next_col:
+                st.markdown('<div style="height:1.68rem;"></div>', unsafe_allow_html=True)
+                if st.button("→ Next Beat", width="stretch"):
+                    st.session_state["selected_beat_idx"] = (
+                        int(st.session_state.get("selected_beat_idx", 0)) + 1
+                    ) % n_rows
+            with rand_col:
+                st.markdown('<div style="height:1.68rem;"></div>', unsafe_allow_html=True)
+                if st.button("✦ Random Sample", type="primary", width="stretch"):
+                    rng = np.random.default_rng()
+                    cur = int(st.session_state.get("selected_beat_idx", 0))
+                    choices = [i for i in range(n_rows) if i != cur]
+                    st.session_state["selected_beat_idx"] = int(rng.choice(choices))
+            with sel_col:
+                selected_idx = st.selectbox(
+                    "Pilih sampel heartbeat:",
+                    options=list(range(n_rows)),
+                    key="selected_beat_idx",
+                    format_func=lambda i: labels[i],
+                )
 
         beat = signals[selected_idx]
         gt_class: Optional[str] = None
@@ -141,7 +163,7 @@ def render_single_inspector(
                 gt_class = str(raw_gt)
             render_meta_pills(meta_row.to_dict())
 
-        fig = plot_ecg_waveform(beat, title=f"ECG Waveform — Sample #{selected_idx}")
+        fig = plot_ecg_waveform(beat, title=f"BEAT {selected_idx:03d}")
         st.pyplot(fig, clear_figure=True)
         plt.close(fig)
 
@@ -153,8 +175,16 @@ def render_single_inspector(
         )
 
     with right_col:
+        t0 = time.perf_counter()
         pred = model.predict_batch(beat.reshape(1, SIGNAL_LEN))[0]
-        render_diagnosis_card(pred, ground_truth=gt_class)
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        anim_key = f"{selected_idx}-{pred.predicted_class}-{int(pred.confidence * 10000)}"
+        render_animated_classification_card(
+            pred,
+            ground_truth=gt_class,
+            latency_ms=latency_ms,
+            anim_key=anim_key,
+        )
 
 
 def render_batch_tab(
@@ -162,102 +192,96 @@ def render_batch_tab(
     metadata: pd.DataFrame,
     model: BaseHeartbeatModel,
 ) -> None:
-    st.markdown(
-        '<div class="ecg-card">'
-        '<div class="ecg-eyebrow">Batch Processing</div>'
-        '<div class="ecg-card-title">Prediksi Massal &amp; Export Hasil CSV</div>'
-        "</div>",
-        unsafe_allow_html=True,
-    )
-
-    total_rows = signals.shape[0]
-    if total_rows == 1:
-        max_rows = 1
-        st.caption("Dataset aktif berisi 1 baris heartbeat.")
-    else:
-        max_rows = st.slider(
-            "Jumlah baris untuk batch inference:",
-            min_value=1,
-            max_value=total_rows,
-            value=min(total_rows, 200),
+    top_left, top_right = st.columns([1.6, 1.0], gap="medium")
+    with top_left:
+        st.markdown(
+            '<div style="font-size:1.55rem;font-weight:800;color:#183b54;line-height:1.15;">Batch inference</div>'
+            '<div style="font-size:0.84rem;font-weight:600;color:#56738d;margin-top:4px;">'
+            "Run ECGPulse across a labeled dataset and inspect class balance."
+            "</div>",
+            unsafe_allow_html=True,
         )
 
-    if st.button("Jalankan Batch Prediction", type="primary"):
+    total_rows = signals.shape[0]
+    with top_right:
+        c_lim, c_btn = st.columns([1.15, 1.0], gap="small")
+        with c_lim:
+            if total_rows == 1:
+                max_rows = 1
+                st.caption("1 baris aktif")
+            else:
+                max_rows = st.slider(
+                    "Row limit:",
+                    min_value=1,
+                    max_value=total_rows,
+                    value=min(total_rows, 200),
+                )
+        with c_btn:
+            st.markdown('<div style="height:1.45rem;"></div>', unsafe_allow_html=True)
+            run_clicked = st.button("▶ Run Batch Prediction", type="primary", width="stretch")
+
+    if run_clicked:
+        t0 = time.perf_counter()
         subset_signals = signals[:max_rows]
         subset_meta = metadata.iloc[:max_rows].reset_index(drop=True)
         preds = model.predict_batch(subset_signals)
+        elapsed_s = time.perf_counter() - t0
 
         out_df = subset_meta.copy() if not subset_meta.empty else pd.DataFrame(index=range(max_rows))
         out_df["Predicted_Class"] = [p.predicted_class for p in preds]
         out_df["Confidence"] = [round(p.confidence, 4) for p in preds]
 
+        acc: Optional[float] = None
         if "Class" in out_df.columns:
-            acc = (out_df["Class"].astype(str) == out_df["Predicted_Class"]).mean()
-            st.info(f"Kecocokan dengan kolom `Class` pada {max_rows} sampel: **{acc:.2%}**")
+            acc = float((out_df["Class"].astype(str) == out_df["Predicted_Class"]).mean())
+        avg_conf = float(out_df["Confidence"].mean()) if len(out_df) else 0.0
 
-        dist = out_df["Predicted_Class"].value_counts().reindex(CLASS_ORDER, fill_value=0)
-        st.bar_chart(dist, height=200, color="#ffd65a")
-        st.dataframe(out_df, width="stretch")
+        st.session_state["batch_result"] = {
+            "out_df": out_df,
+            "elapsed_s": elapsed_s,
+            "acc": acc,
+            "avg_conf": avg_conf,
+        }
+
+    batch_state = st.session_state.get("batch_result")
+    if batch_state is not None:
+        out_df = batch_state["out_df"]
+        if batch_state["acc"] is not None:
+            st.info(f"Ground-truth agreement ({len(out_df)} samples): **{batch_state['acc']:.2%}**")
+        render_batch_kpis_and_analytics(
+            out_df=out_df,
+            elapsed_s=batch_state["elapsed_s"],
+            acc=batch_state["acc"],
+            avg_conf=batch_state["avg_conf"],
+        )
+        with st.expander("Lihat Tabel Lengkap Hasil Prediksi"):
+            st.dataframe(out_df, width="stretch")
 
         csv_out = out_df.to_csv(index=False).encode("utf-8")
         st.download_button(
-            "Download Hasil Prediksi (CSV)",
+            "↓ Download CSV",
             data=csv_out,
             file_name="ecg_predictions.csv",
             mime="text/csv",
         )
-
-
-def render_system_tab() -> None:
-    col_a, col_b = st.columns(2, gap="large")
-    with col_a:
-        st.markdown(
-            '\n'.join(
-                [
-                    '<div class="ecg-royal-card">',
-                    '<div class="ecg-eyebrow">Arsitektur Sistem</div>',
-                    '<div class="ecg-card-title">Alur &amp; Kontrak Integrasi Model</div>',
-                    '<div class="lim-card"><span class="lim-num">1</span><strong>Input Layer</strong>: Validasi 216 titik sinyal (<code>Signal_000</code>–<code>Signal_215</code>) lewat <code>src/ecg_schema.py</code>.</div>',
-                    '<div class="lim-card"><span class="lim-num">2</span><strong>Model Adapter</strong>: Semua inferensi dipanggil seragam melalui <code>BaseHeartbeatModel.predict_batch()</code> di <code>src/model_adapter.py</code>.</div>',
-                    '<div class="lim-card"><span class="lim-num">3</span><strong>Integrasi Model</strong>: Ganti isi <code>load_model()</code> dengan file model terlatih (<code>.pt</code>, <code>.keras</code>, <code>.onnx</code>, atau <code>.joblib</code>) beserta scaler jika digunakan.</div>',
-                    '</div>',
-                ]
-            ),
-            unsafe_allow_html=True,
-        )
-    with col_b:
-        lim_items = "".join(
-            f'<div class="lim-card"><span class="lim-num">{i}</span>{note}</div>'
-            for i, note in enumerate(DATASET_LIMITATIONS, start=1)
-        )
-        st.markdown(
-            '\n'.join(
-                [
-                    '<div class="ecg-card">',
-                    '<div class="ecg-eyebrow">Dataset Notes</div>',
-                    '<div class="ecg-card-title">Catatan Limitasi Dataset</div>',
-                    lim_items,
-                    '</div>',
-                ]
-            ),
-            unsafe_allow_html=True,
-        )
+    else:
+        st.info("Klik **▶ Run Batch Prediction** di kanan atas untuk menjalankan prediksi batch.")
 
 
 def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
-    col_mode, col_extra = st.columns([1.2, 1.3], gap="medium")
+    col_mode, col_extra = st.columns([1.25, 1.25], gap="medium")
     with col_mode:
         input_mode = st.radio(
             "Sumber Data Input:",
             options=[
-                "Sample Dataset (sample_test.csv)",
+                "Sample Dataset",
                 "Upload CSV",
-                "Input Manual (216 titik)",
+                "Manual 216-Point Input",
             ],
             horizontal=True,
         )
 
-    if input_mode == "Sample Dataset (sample_test.csv)":
+    if input_mode == "Sample Dataset":
         if not SAMPLE_DATA_PATH.exists():
             st.error(f"File sample tidak ditemukan di `{SAMPLE_DATA_PATH}`.")
             return None
@@ -266,7 +290,7 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
             if "Class" in df.columns:
                 classes = sorted(df["Class"].dropna().unique().tolist())
                 selected_classes = st.multiselect(
-                    "Filter Kelas AAMI:",
+                    "Filter AAMI Class:",
                     options=classes,
                     default=classes,
                 )
@@ -294,7 +318,7 @@ def load_active_dataset() -> Optional[Tuple[np.ndarray, pd.DataFrame]]:
     raw_text = st.text_area(
         "Tempel 216 nilai angka dipisahkan koma atau spasi:",
         value=default_example,
-        height=120,
+        height=110,
     )
     signals = parse_manual_signal(raw_text)
     return signals, pd.DataFrame()
@@ -324,11 +348,6 @@ def main() -> None:
     with nav_slot:
         render_navbar(model.name, model.is_mock, n_rows)
 
-    if model.is_mock:
-        st.caption(
-            "Catatan: Saat ini berjalan dengan Mock Placeholder. Hasil prediksi masih simulasi sampai model terlatih diintegrasikan di `src/model_adapter.py`."
-        )
-
     if loaded is None:
         return
 
@@ -342,7 +361,7 @@ def main() -> None:
     with tab2:
         render_batch_tab(signals, metadata, model)
     with tab3:
-        render_system_tab()
+        render_system_cards()
 
 
 if __name__ == "__main__":
